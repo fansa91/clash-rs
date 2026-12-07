@@ -6,16 +6,16 @@
 //! See `~/workspace/clash-rs-juicity/VLESS_ENCRYPTION_SPEC.md` for the full
 //! spec, including the deliberate subset choices made here:
 //!
-//! * Record AEAD is ChaCha20-Poly1305 only. Xray's server tries AES-GCM
-//!   first and falls back to ChaCha20-Poly1305, so a ChaCha-only client
-//!   interops with every Xray/mihomo server.
-//! * The full multi-key relay chain (1..=8 static keys) and 0-RTT tickets
-//!   are implemented.
-//! * UDP datagrams run over the same encrypted VLESS stream as TCP
-//!   (see `super::datagram`); nothing travels unencrypted.
-//! * Vision + encryption never splices: when encryption is enabled the
-//!   Vision stream is built without the TLS-splice flag (Xray sets
-//!   `CanSpliceCopy = 3` in that case; see `super::mod::inner_proxy_stream`).
+//! * Record AEAD is ChaCha20-Poly1305 only. Xray's server tries AES-GCM first
+//!   and falls back to ChaCha20-Poly1305, so a ChaCha-only client interops with
+//!   every Xray/mihomo server.
+//! * The full multi-key relay chain (1..=8 static keys) and 0-RTT tickets are
+//!   implemented.
+//! * UDP datagrams run over the same encrypted VLESS stream as TCP (see
+//!   `super::datagram`); nothing travels unencrypted.
+//! * Vision + encryption never splices: when encryption is enabled the Vision
+//!   stream is built without the TLS-splice flag (Xray sets `CanSpliceCopy = 3`
+//!   in that case; see `super::mod::inner_proxy_stream`).
 
 use std::{
     io,
@@ -39,8 +39,10 @@ use ctr::Ctr128BE;
 use kem::{Decapsulate, Encapsulate, Kem as _, Key as KemKey, KeyExport};
 use ml_kem::{EncapsulationKey768, MlKem768};
 use rand::{CryptoRng, Rng, RngExt as _};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::time::sleep;
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
+    time::sleep,
+};
 use x25519_dalek::{PublicKey, StaticSecret};
 
 use crate::{Error, proxy::AnyStream};
@@ -64,8 +66,8 @@ const MAX_RELAY_KEYS: usize = 8;
 /// full 1-RTT handshake. There is no automatic redial here: the rejection
 /// only surfaces on the first record read, after the VLESS request has been
 /// sent, so the stream cannot be rewound and re-handshaken in place.
-pub const NEW_HANDSHAKE_NEEDED: &str = "vless encryption: 0-RTT ticket \
-    rejected by server, new handshake needed";
+pub const NEW_HANDSHAKE_NEEDED: &str =
+    "vless encryption: 0-RTT ticket rejected by server, new handshake needed";
 
 fn io_invalid(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
@@ -430,8 +432,8 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
         "random" => XorMode::Random,
         other => {
             return Err(format!(
-                "invalid vless encryption mode {other:?} in {value:?} \
-                 (expected native, xorpub or random)"
+                "invalid vless encryption mode {other:?} in {value:?} (expected \
+                 native, xorpub or random)"
             ));
         }
     };
@@ -440,8 +442,8 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
         "0rtt" => 1,
         other => {
             return Err(format!(
-                "invalid vless encryption rtt {other:?} in {value:?} \
-                 (expected 1rtt or 0rtt)"
+                "invalid vless encryption rtt {other:?} in {value:?} (expected \
+                 1rtt or 0rtt)"
             ));
         }
     };
@@ -461,11 +463,10 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
         match bytes.len() {
             X25519_KEY_LEN => {
                 if bytes.iter().all(|&b| b == 0) {
-                    return Err(
-                        "invalid vless encryption key: all-zero X25519 public \
-                         key (Go's ecdh rejects non-contributory keys)"
-                            .to_string(),
-                    );
+                    return Err("invalid vless encryption key: all-zero X25519 \
+                                public key (Go's ecdh rejects non-contributory \
+                                keys)"
+                        .to_string());
                 }
                 let mut raw = [0u8; X25519_KEY_LEN];
                 raw.copy_from_slice(&bytes);
@@ -477,8 +478,8 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
                 let key_arr =
                     KemKey::<EncapsulationKey768>::try_from(raw.as_slice())
                         .map_err(|_| {
-                            "invalid vless encryption key: not a valid \
-                             ML-KEM-768 encapsulation key"
+                            "invalid vless encryption key: not a valid ML-KEM-768 \
+                             encapsulation key"
                                 .to_string()
                         })?;
                 let ek = EncapsulationKey768::new(&key_arr).map_err(|_| {
@@ -490,16 +491,16 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
             }
             n => {
                 return Err(format!(
-                    "invalid vless encryption key length {n} (expected 32 \
-                     for X25519 or 1184 for ML-KEM-768)"
+                    "invalid vless encryption key length {n} (expected 32 for \
+                     X25519 or 1184 for ML-KEM-768)"
                 ));
             }
         }
     }
     if keys.is_empty() {
         return Err(
-            "invalid vless encryption value: no static keys (expected at \
-             least one 32-byte X25519 or 1184-byte ML-KEM-768 key)"
+            "invalid vless encryption value: no static keys (expected at least one \
+             32-byte X25519 or 1184-byte ML-KEM-768 key)"
                 .to_string(),
         );
     }
@@ -547,8 +548,8 @@ fn parse_padding(padding: &str) -> Result<PaddingTables, String> {
             || parts[2].is_empty()
         {
             return Err(format!(
-                "invalid padding length/gap parameter: {seg} \
-                 (expected prob-min-max)"
+                "invalid padding length/gap parameter: {seg} (expected \
+                 prob-min-max)"
             ));
         }
         let mut y = [0i64; 3];
@@ -559,13 +560,13 @@ fn parse_padding(padding: &str) -> Result<PaddingTables, String> {
         }
         if y.iter().any(|&v| v < 0) {
             return Err(format!(
-                "invalid padding length/gap parameter: {seg} (negative values \
-                 are not allowed)"
+                "invalid padding length/gap parameter: {seg} (negative values are \
+                 not allowed)"
             ));
         }
         if i == 0 && (y[0] < 100 || y[1] < 35 || y[2] < 35) {
             return Err("first padding length must not be smaller than 35 \
-                 (probability >= 100, min/max >= 35)"
+                        (probability >= 100, min/max >= 35)"
                 .to_string());
         }
         if i % 2 == 0 {
@@ -1074,8 +1075,8 @@ impl EncryptionClient {
             nfs.open_with_nonce(&MAX_NONCE, &sealed_pfs, &[])
                 .map_err(|_| {
                     io_invalid(
-                        "vless encryption: failed to open server PFS reply \
-                     (wrong static key or server does not speak vlessenc)",
+                        "vless encryption: failed to open server PFS reply (wrong \
+                         static key or server does not speak vlessenc)",
                     )
                 })?;
         debug_assert_eq!(pfs_plain.len(), MLKEM768_CT_LEN + X25519_KEY_LEN);
@@ -1092,8 +1093,8 @@ impl EncryptionClient {
         let x_shared = x25519_key.diffie_hellman(&peer_pub);
         if !x_shared.was_contributory() {
             return Err(io_invalid(
-                "vless encryption: non-contributory X25519 shared secret \
-                 from server",
+                "vless encryption: non-contributory X25519 shared secret from \
+                 server",
             ));
         }
         let mut pfs_key = [0u8; 64];
@@ -1189,8 +1190,8 @@ fn build_relays(
                 let shared = ephemeral.diffie_hellman(&PublicKey::from(*pub_bytes));
                 if !shared.was_contributory() {
                     return Err(io_invalid(
-                        "vless encryption: non-contributory X25519 shared \
-                         secret with a configured static key",
+                        "vless encryption: non-contributory X25519 shared secret \
+                         with a configured static key",
                     ));
                 }
                 nfs_key = shared.as_bytes().to_vec();

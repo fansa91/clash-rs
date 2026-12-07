@@ -157,8 +157,7 @@ impl rustls::client::danger::ServerCertVerifier for PinnedChainVerifier {
             Ok(rustls::client::danger::ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::General(format!(
-                "juicity pinned cert chain hash mismatch: got {}, \
-                 want {}",
+                "juicity pinned cert chain hash mismatch: got {}, want {}",
                 hex::encode(hash),
                 hex::encode(self.expected),
             )))

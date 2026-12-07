@@ -317,8 +317,8 @@ impl NativeDatagramOutbound {
                 while let Some(pkt) = send_rx.recv().await {
                     if pkt.dst_addr != target_send {
                         warn!(
-                            "juicity native udp: dropping packet for \
-                             unexpected target {} (session target {})",
+                            "juicity native udp: dropping packet for unexpected \
+                             target {} (session target {})",
                             pkt.dst_addr, target_send
                         );
                         continue;

@@ -5,20 +5,20 @@
 //! `protocol/tuic`): it is NOT the format on the old public spec page.
 //!
 //! - Auth (once per QUIC connection, on one uni stream, kept open):
-//!   `[VER=0x00][TYPE=0x00][UUID 16 bytes][TOKEN 32 bytes]`.
-//!   Token = TUIC `GenToken`: TLS keying-material export with
-//!   label = raw UUID bytes, context = password bytes, 32 bytes out.
-//! - Per-stream header (TCP and stream-UDP, client -> server):
-//!   `[network: 1 byte (1 = TCP, 3 = UDP)][trojanc Metadata]` where
-//!   Metadata is SOCKS5-style: ATYP `1` = IPv4, `3` = domain,
-//!   `4` = IPv6, followed by the address and a big-endian u16 port.
-//!   (This is exactly `SocksAddr::write_buf` / `SocksAddr::read_from`.)
-//! - Stream UDP datagram (`SealUDP`): `[Metadata][u16 BE length][payload]`
-//!   (no network byte — the stream header already carried it).
-//! - Underlay UDP: Shadowsocks UDP AEAD, cipher `chacha20-poly1305`,
-//!   wire `[salt 32][ciphertext || tag 16]`, nonce all-zero, subkey =
-//!   HKDF-SHA1(master key = PSK, salt = salt, info =
-//!   `"juicity-reused-info"`, 32 bytes out).
+//!   `[VER=0x00][TYPE=0x00][UUID 16 bytes][TOKEN 32 bytes]`. Token = TUIC
+//!   `GenToken`: TLS keying-material export with label = raw UUID bytes,
+//!   context = password bytes, 32 bytes out.
+//! - Per-stream header (TCP and stream-UDP, client -> server): `[network: 1
+//!   byte (1 = TCP, 3 = UDP)][trojanc Metadata]` where Metadata is
+//!   SOCKS5-style: ATYP `1` = IPv4, `3` = domain, `4` = IPv6, followed by the
+//!   address and a big-endian u16 port. (This is exactly `SocksAddr::write_buf`
+//!   / `SocksAddr::read_from`.)
+//! - Stream UDP datagram (`SealUDP`): `[Metadata][u16 BE length][payload]` (no
+//!   network byte — the stream header already carried it).
+//! - Underlay UDP: Shadowsocks UDP AEAD, cipher `chacha20-poly1305`, wire
+//!   `[salt 32][ciphertext || tag 16]`, nonce all-zero, subkey =
+//!   HKDF-SHA1(master key = PSK, salt = salt, info = `"juicity-reused-info"`,
+//!   32 bytes out).
 
 use bytes::{BufMut, Bytes, BytesMut};
 use chacha20poly1305::{
