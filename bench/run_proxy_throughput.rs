@@ -4,13 +4,17 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 same-file = "1"
 clap = { version = "4", features = ["derive"] }
+ml-kem = "0.3"
+rand = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = { package = "yaml_serde", version = "0.10" }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 ---
 mod benchmark_process;
 mod throughput_fixtures;
@@ -58,6 +62,66 @@ struct Listener {
     proxy: String,
     listen: String,
     port: u16,
+}
+
+/// Cases only clash-rs implements. Mihomo has no Juicity outbound, so a
+/// config containing one fails its parse; mihomo is handed a config with
+/// these cases removed, and the formatter renders their Mihomo column as
+/// a dash (see `format_throughput.rs` CLASH_ONLY_PROTOCOLS).
+const CLASH_ONLY: &[&str] = &["juicity-plain"];
+
+/// VLESS Encryption key material, generated fresh for every benchmark run
+/// and never committed: one X25519 keypair and one ML-KEM-768 keypair.
+/// The client `encryption:` string carries the two public keys, the server
+/// `decryption:` string the two private keys, in the same order, with the
+/// default padding. The X25519 private key is clamped like mihomo's
+/// `GenX25519`, so the stored private key matches the public key derived
+/// from it; the ML-KEM seed is the 64-byte decapsulation seed.
+fn vless_encryption_keypair() -> Result<(String, String)> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ml_kem::{DecapsulationKey, KeyExport, MlKem768};
+    use rand::{TryRngCore, rngs::OsRng};
+    use x25519_dalek::{PublicKey, StaticSecret};
+
+    const PADDING: &str = "100-111-1111.75-0-111.50-0-3333";
+    let mut rng = OsRng;
+    let mut x25519_private = [0u8; 32];
+    rng.try_fill_bytes(&mut x25519_private)?;
+    x25519_private[0] &= 248;
+    x25519_private[31] &= 127;
+    x25519_private[31] |= 64;
+    let x25519_public =
+        *PublicKey::from(&StaticSecret::from(x25519_private)).as_bytes();
+    let mut mlkem_seed = [0u8; 64];
+    rng.try_fill_bytes(&mut mlkem_seed)?;
+    let mlkem_dk = DecapsulationKey::<MlKem768>::from_seed(mlkem_seed.into());
+    let mlkem_ek = mlkem_dk.encapsulation_key().to_bytes();
+    let b64 = |b: &[u8]| URL_SAFE_NO_PAD.encode(b);
+    let encryption = format!(
+        "mlkem768x25519plus.native.1rtt.{PADDING}.{}.{}",
+        b64(&x25519_public),
+        b64(mlkem_ek.as_slice()),
+    );
+    let decryption = format!(
+        "mlkem768x25519plus.native.600s.{PADDING}.{}.{}",
+        b64(&x25519_private),
+        b64(&mlkem_seed),
+    );
+    Ok((encryption, decryption))
+}
+
+/// A copy of the rendered template with the clash-rs-only cases removed,
+/// for the reference core (mihomo) to load.
+fn mihomo_config(template: &Value) -> Result<Value> {
+    let mut mihomo = template.clone();
+    for (field, key) in [("listeners", "proxy"), ("proxies", "name")] {
+        let entries = mihomo[field]
+            .as_array_mut()
+            .context("invalid proxy template")?;
+        entries
+            .retain(|e| !CLASH_ONLY.contains(&e[key].as_str().unwrap_or_default()));
+    }
+    Ok(mihomo)
 }
 
 fn config(selected: &[String]) -> Result<Value> {
@@ -206,11 +270,21 @@ fn statistics(mut samples: Vec<f64>) -> (f64, f64) {
 struct Suite<'a> {
     args: &'a Args,
     config: PathBuf,
+    config_mihomo: PathBuf,
     listeners: Vec<Listener>,
     peers: HashMap<String, String>,
     gateway: String,
 }
 impl Suite<'_> {
+    fn listeners_for(&self, core: &str) -> Vec<&Listener> {
+        self.listeners
+            .iter()
+            .filter(|l| {
+                core == "clash-rs" || !CLASH_ONLY.contains(&l.proxy.as_str())
+            })
+            .collect()
+    }
+
     fn case(
         &self,
         listener: &Listener,
@@ -263,22 +337,25 @@ impl Suite<'_> {
         )?;
         let home = self.config.with_file_name(core);
         fs::create_dir(&home)?;
+        let listeners = self.listeners_for(core);
+        let config = if core == "mihomo" {
+            &self.config_mihomo
+        } else {
+            &self.config
+        };
         let mut child = Running(
             Command::new(binary)
                 .arg("-d")
                 .arg(&home)
                 .arg(if core == "mihomo" { "-f" } else { "-c" })
-                .arg(&self.config)
+                .arg(config)
                 .stdout(log.try_clone()?)
                 .stderr(log.try_clone()?)
                 .spawn()?,
         );
-        wait_for_ports(
-            &mut child.0,
-            &self.listeners.iter().map(|l| l.port).collect(),
-        )?;
+        wait_for_ports(&mut child.0, &listeners.iter().map(|l| l.port).collect())?;
         let mut failed = Vec::new();
-        for listener in &self.listeners {
+        for listener in &listeners {
             let label = &listener.proxy;
             let message = match self.case(listener, core, &mut log) {
                 Ok(row) => {
@@ -381,6 +458,10 @@ fn main() -> Result<()> {
         "clash-bin/tests/data/config/ssh/ssh_host_keys/sshd_config",
     )?
     .replace("PasswordAuthentication no", "PasswordAuthentication yes");
+    // Fresh VLESS Encryption key material for this run (never committed):
+    // the client `encryption:` string and the matching server
+    // `decryption:` string for the xray fixture.
+    let (vless_encryption, vless_decryption) = vless_encryption_keypair()?;
     let mut bindings = Bindings::from([
         ("$uuid".into(), Uuid::new_v4().to_string()),
         ("$password".into(), Uuid::new_v4().simple().to_string()),
@@ -393,6 +474,8 @@ fn main() -> Result<()> {
             "$sshd_config".into(),
             format!("{sshd}\nClientAliveInterval 2\n"),
         ),
+        ("$vless_encryption".into(), vless_encryption),
+        ("$vless_decryption".into(), vless_decryption),
     ]);
     let fixtures = servers(&bindings)?;
     let mut required = HashSet::new();
@@ -439,6 +522,11 @@ fn main() -> Result<()> {
     wait_for_ssh(&template)?;
     let path = tmp.path().join("config.yaml");
     fs::write(&path, serde_yaml::to_string(&template)?)?;
+    let mihomo_path = tmp.path().join("config-mihomo.yaml");
+    fs::write(
+        &mihomo_path,
+        serde_yaml::to_string(&mihomo_config(&template)?)?,
+    )?;
     let listeners = serde_json::from_value(template["listeners"].take())?;
     let suite = Suite {
         args: &args,
@@ -446,6 +534,7 @@ fn main() -> Result<()> {
         peers,
         listeners,
         config: path,
+        config_mihomo: mihomo_path,
     };
     let mut errors = Vec::new();
     for (core, binary) in [("clash-rs", &args.clash_rs), ("mihomo", &args.mihomo)] {
@@ -489,6 +578,8 @@ mod tests {
                 "$sshd_config",
                 "$iperf3_target",
                 "$ssh_private_key",
+                "$vless_encryption",
+                "$vless_decryption",
             ]
             .map(|s| (s.into(), format!("line one\n{s}: true"))),
         );
@@ -501,11 +592,13 @@ mod tests {
             serde_json::from_value(cfg["listeners"].clone())?;
         let labels: HashSet<_> =
             listeners.iter().map(|l| l.proxy.as_str()).collect();
-        assert_eq!(listeners.len(), 32);
+        assert_eq!(listeners.len(), 34);
         assert_eq!(labels.len(), listeners.len());
         assert!(labels.contains("shadowquic-plain"));
         assert!(labels.contains("shadowquic-plain-netem"));
         assert!(!labels.contains("shadowquic-over-stream"));
+        assert!(labels.contains("juicity-plain"));
+        assert!(labels.contains("vless-encryption"));
         assert_eq!(
             listeners
                 .iter()
@@ -539,6 +632,32 @@ mod tests {
         render(&mut cfg, &bindings)?;
         let decoded: Value = serde_yaml::from_str(&serde_yaml::to_string(&cfg)?)?;
         assert_eq!(cfg, decoded);
+        // The reference core gets the same config minus the clash-rs-only
+        // cases, so it never has to parse an unknown proxy type.
+        let mihomo = mihomo_config(&cfg)?;
+        assert_eq!(mihomo["listeners"].as_array().unwrap().len(), 33);
+        assert_eq!(mihomo["proxies"].as_array().unwrap().len(), 33);
+        assert!(
+            mihomo["listeners"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|l| l["proxy"] != "juicity-plain")
+        );
+        assert!(
+            mihomo["proxies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["name"] != "juicity-plain")
+        );
+        assert!(
+            mihomo["proxies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["name"] == "vless-encryption")
+        );
         assert!(
             cfg["listeners"]
                 .as_array()
@@ -551,6 +670,43 @@ mod tests {
         assert_eq!(one["listeners"].as_array().unwrap().len(), 1);
         assert_eq!(one["proxies"][0]["congestion-controller"], "cubic");
         assert!(config(&["typo".into()]).is_err());
+        Ok(())
+    }
+    #[test]
+    fn vless_encryption_keypair_round_trips() -> Result<()> {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use ml_kem::{DecapsulationKey, KeyExport, MlKem768};
+        use x25519_dalek::{PublicKey, StaticSecret};
+        let (encryption, decryption) = vless_encryption_keypair()?;
+        let enc: Vec<&str> = encryption.split('.').collect();
+        let dec: Vec<&str> = decryption.split('.').collect();
+        // scheme.mode.rtt + 3 padding segments + X25519 key + ML-KEM key.
+        assert_eq!(enc.len(), 8);
+        assert_eq!(dec.len(), 8);
+        assert_eq!(&enc[..3], ["mlkem768x25519plus", "native", "1rtt"]);
+        assert_eq!(&dec[..3], ["mlkem768x25519plus", "native", "600s"]);
+        assert_eq!(enc[3..6], dec[3..6]);
+        let decode = |s: &str| URL_SAFE_NO_PAD.decode(s).unwrap();
+        let x_pub = decode(enc[6]);
+        let x_priv = decode(dec[6]);
+        assert_eq!(x_pub.len(), 32);
+        assert_eq!(x_priv.len(), 32);
+        let mut pub_bytes = [0u8; 32];
+        pub_bytes.copy_from_slice(&x_pub);
+        let mut priv_bytes = [0u8; 32];
+        priv_bytes.copy_from_slice(&x_priv);
+        assert_eq!(
+            PublicKey::from(&StaticSecret::from(priv_bytes)).to_bytes(),
+            pub_bytes
+        );
+        let ek = decode(enc[7]);
+        let seed = decode(dec[7]);
+        assert_eq!(ek.len(), 1184);
+        assert_eq!(seed.len(), 64);
+        let mut seed_bytes = [0u8; 64];
+        seed_bytes.copy_from_slice(&seed);
+        let dk = DecapsulationKey::<MlKem768>::from_seed(seed_bytes.into());
+        assert_eq!(dk.encapsulation_key().to_bytes().as_slice(), ek.as_slice());
         Ok(())
     }
     #[test]

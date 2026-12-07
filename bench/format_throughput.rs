@@ -64,9 +64,13 @@ const PROTOCOLS: &[(&str, &str)] = &[
     ("anytls", "AnyTLS"),
     ("hysteria2", "Hysteria2"),
     ("tuic", "TUIC"),
+    ("juicity", "Juicity"),
     ("shadowquic", "ShadowQUIC"),
     ("ssh", "SSH"),
 ];
+/// Protocols no reference core implements: a clash-rs-only row is
+/// expected to stay unpaired, and must not fail the comparison.
+const CLASH_ONLY_PROTOCOLS: &[&str] = &["juicity"];
 const TRANSPORTS: &[&str] = &[
     "tcp",
     "tcp-tls",
@@ -88,6 +92,7 @@ const TRANSPORTS: &[&str] = &[
     "new_reno",
     "password",
     "ed25519",
+    "encryption",
 ];
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -358,7 +363,10 @@ fn run(args: Args) -> Result<()> {
         args.compare_mihomo.is_none()
             || (!invalid
                 && !pairs.is_empty()
-                && pairs.values().all(|p| p.iter().all(Option::is_some))),
+                && pairs.iter().all(|(k, p)| {
+                    p.iter().all(Option::is_some)
+                        || CLASH_ONLY_PROTOCOLS.contains(&k.protocol.as_str())
+                })),
         "Incomplete throughput comparison. See the per-core logs."
     );
     Ok(())
@@ -386,6 +394,29 @@ mod tests {
         data["runs"] = json!(2);
         insert(&mut pairs, serde_json::from_value(data)?)?;
         assert!(table(&pairs, None, None)?.contains("Paired results for 1 of 2"));
+        Ok(())
+    }
+    #[test]
+    fn clash_only_rows_render_with_dashes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let results = dir.path().join("rows");
+        let output = dir.path().join("report.md");
+        let row = json!({"core":"clash-rs","label":"juicity-plain","duration_seconds":5,"runs":3,"upload_mbps":80,"download_mbps":20});
+        fs::write(&results, row.to_string())?;
+        run(Args {
+            results: results.clone(),
+            output: Some(output.clone()),
+            run_url: None,
+            env_json: None,
+            compare_mihomo: Some("v1.2.3".into()),
+            clash_revision: None,
+        })?;
+        let report = fs::read_to_string(&output)?;
+        assert!(report.contains("### Juicity"));
+        assert!(
+            report.contains("| `plain` | 5 s | 3 | 80.0 | — | — | 20.0 | — | — |")
+        );
+        assert!(report.contains("Paired results for 0 of 1 recorded variants."));
         Ok(())
     }
     #[test]
