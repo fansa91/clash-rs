@@ -455,7 +455,10 @@ fn ensure_juicity_image(engine: &str, workdir: &Path) -> Result<()> {
         return Ok(());
     }
     println!("Building {JUICITY_IMAGE} from juicity/juicity@{JUICITY_COMMIT}");
-    let src = workdir.join("juicity");
+    // NOTE: do not clone into `workdir/juicity` — Bridge::start creates a
+    // per-server config dir `tmp/<server-name>`, and the juicity server is
+    // also named `juicity`, so `create_dir` would fail with EEXIST.
+    let src = workdir.join("juicity-src");
     let src = src.to_str().context("invalid juicity path")?;
     if !Path::new(src).join(".git").exists() {
         checked("git", &["clone", "https://github.com/juicity/juicity", src])?;
