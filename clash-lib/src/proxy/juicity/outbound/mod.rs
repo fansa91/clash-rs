@@ -13,7 +13,7 @@ use std::{
     str::FromStr,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -196,7 +196,7 @@ struct JuicityConnection {
     /// written to it under this lock.
     auth_send: Mutex<quinn::SendStream>,
     /// Streams opened on this connection (server limit is 100).
-    streams_opened: AtomicU64,
+    streams_opened: AtomicUsize,
 }
 
 impl JuicityConnection {
@@ -383,7 +383,7 @@ impl Handler {
             conn,
             server_addr,
             auth_send: Mutex::new(auth_send),
-            streams_opened: AtomicU64::new(0),
+            streams_opened: AtomicUsize::new(0),
         });
         *self.conn.lock().await = Some(jc.clone());
         debug!("juicity {}: QUIC connected + authenticated", self.opts.name);
