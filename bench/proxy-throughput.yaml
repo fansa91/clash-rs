@@ -261,6 +261,22 @@ listeners:
     target: $iperf3_target
     proxy: shadowquic-plain-netem
 
+  - name: in-juicity-plain
+    type: tunnel
+    network: [tcp]
+    listen: 127.0.0.1
+    port: 20033
+    target: $iperf3_target
+    proxy: juicity-plain
+
+  - name: in-vless-encryption
+    type: tunnel
+    network: [tcp]
+    listen: 127.0.0.1
+    port: 20034
+    target: $iperf3_target
+    proxy: vless-encryption
+
 proxies:
   - name: vmess-tcp
     type: vmess
@@ -600,6 +616,35 @@ proxies:
     zero-rtt: true
     username: bench
     password: $password
+
+  # Clash-rs only: mihomo has no Juicity outbound, so the runner hands
+  # mihomo a config with this case removed (see run_proxy_throughput.rs
+  # CLASH_ONLY) and the formatter renders the Mihomo column as a dash.
+  - name: juicity-plain
+    type: juicity
+    server: $docker.juicity
+    port: 10002
+    udp: false
+    uuid: $uuid
+    password: $password
+    sni: example.org
+    skip-cert-verify: true
+    congestion-control: bbr
+    udp-relay-mode: stream
+
+  # VLESS Encryption (mlkem768x25519plus, native, 1rtt). Both cores
+  # implement it, so this case is paired. The encryption string is
+  # generated fresh for every run; the matching server `decryption:`
+  # string is rendered into the xray fixture.
+  - name: vless-encryption
+    type: vless
+    server: $docker.xray
+    port: 10004
+    udp: false
+    uuid: $uuid
+    skip-cert-verify: true
+    tls: true
+    encryption: $vless_encryption
 
 rules:
   - MATCH,REJECT
