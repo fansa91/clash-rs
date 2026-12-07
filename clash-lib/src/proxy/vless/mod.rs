@@ -1,4 +1,6 @@
-use self::{encryption::EncryptionClient, stream::VlessStream, vision::VisionStream};
+use self::{
+    encryption::EncryptionClient, stream::VlessStream, vision::VisionStream,
+};
 use super::{
     AnyStream, ConnectorType, DialWithConnector, HandlerCommonOptions,
     OutboundHandler, OutboundType, PlainProxyAPIResponse,

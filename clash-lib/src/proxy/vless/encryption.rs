@@ -25,7 +25,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aes::{Aes256, cipher::{Iv, Key, KeyIvInit, StreamCipher}};
+use aes::{
+    Aes256,
+    cipher::{Iv, Key, KeyIvInit, StreamCipher},
+};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::{Buf, BytesMut};
 use chacha20poly1305::{
@@ -36,7 +39,7 @@ use ctr::Ctr128BE;
 use kem::{Decapsulate, Encapsulate, Kem as _, Key as KemKey, KeyExport};
 use ml_kem::{EncapsulationKey768, MlKem768};
 use rand::{CryptoRng, Rng, RngExt as _};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncReadExt, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::time::sleep;
 use x25519_dalek::{PublicKey, StaticSecret};
 
@@ -144,7 +147,15 @@ mod raw_blake3 {
     const DERIVE_KEY_CONTEXT: u32 = 32;
 
     #[inline(always)]
-    fn g(state: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize, x: u32, y: u32) {
+    fn g(
+        state: &mut [u32; 16],
+        a: usize,
+        b: usize,
+        c: usize,
+        d: usize,
+        x: u32,
+        y: u32,
+    ) {
         state[a] = state[a].wrapping_add(state[b]).wrapping_add(x);
         state[d] = (state[d] ^ state[a]).rotate_right(16);
         state[c] = state[c].wrapping_add(state[d]);
@@ -185,8 +196,22 @@ mod raw_blake3 {
             );
         }
         let mut state = [
-            cv[0], cv[1], cv[2], cv[3], cv[4], cv[5], cv[6], cv[7], IV[0], IV[1],
-            IV[2], IV[3], counter as u32, (counter >> 32) as u32, block_len, flags,
+            cv[0],
+            cv[1],
+            cv[2],
+            cv[3],
+            cv[4],
+            cv[5],
+            cv[6],
+            cv[7],
+            IV[0],
+            IV[1],
+            IV[2],
+            IV[3],
+            counter as u32,
+            (counter >> 32) as u32,
+            block_len,
+            flags,
         ];
         for r in 0..7 {
             round(&mut state, &block_words, r);
@@ -208,8 +233,9 @@ mod raw_blake3 {
         let mut cv = IV;
         let nblocks = chunk.chunks(64).len().max(1);
         for i in 0..nblocks {
-            let block_slice =
-                chunk.get(i * 64..((i + 1) * 64).min(chunk.len())).unwrap_or(&[]);
+            let block_slice = chunk
+                .get(i * 64..((i + 1) * 64).min(chunk.len()))
+                .unwrap_or(&[]);
             let mut block = [0u8; 64];
             block[..block_slice.len()].copy_from_slice(block_slice);
             let mut block_flags = flags;
@@ -319,8 +345,8 @@ fn new_ctr(key_material: &[u8], iv: &[u8; 16]) -> Ctr128BE<Aes256> {
     let key = derive_key(b"VLESS", key_material);
     let key_arr = Key::<Ctr128BE<Aes256>>::try_from(key.as_slice())
         .expect("BLAKE3 key is 32 bytes");
-    let iv_arr = Iv::<Ctr128BE<Aes256>>::try_from(iv.as_slice())
-        .expect("IV is 16 bytes");
+    let iv_arr =
+        Iv::<Ctr128BE<Aes256>>::try_from(iv.as_slice()).expect("IV is 16 bytes");
     Ctr128BE::<Aes256>::new(&key_arr, &iv_arr)
 }
 
@@ -460,9 +486,7 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
                      encapsulation key"
                         .to_string()
                 })?;
-                keys.push(StaticKey::MlKem768(Box::new(MlKem768Key {
-                    ek, raw,
-                })));
+                keys.push(StaticKey::MlKem768(Box::new(MlKem768Key { ek, raw })));
             }
             n => {
                 return Err(format!(
@@ -489,11 +513,8 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
     let (padding_lens, padding_gaps) = parse_padding(&paddings.join("."))?;
     let hash32s: Vec<[u8; 32]> =
         keys.iter().map(|k| hash32(k.raw_bytes())).collect();
-    let relays_length = keys
-        .iter()
-        .map(|k| k.material_len() + 32)
-        .sum::<usize>()
-        - 32;
+    let relays_length =
+        keys.iter().map(|k| k.material_len() + 32).sum::<usize>() - 32;
     Ok(Some(EncryptionConfig {
         keys,
         hash32s,
@@ -543,11 +564,9 @@ fn parse_padding(padding: &str) -> Result<PaddingTables, String> {
             ));
         }
         if i == 0 && (y[0] < 100 || y[1] < 35 || y[2] < 35) {
-            return Err(
-                "first padding length must not be smaller than 35 \
+            return Err("first padding length must not be smaller than 35 \
                  (probability >= 100, min/max >= 35)"
-                    .to_string(),
-            );
+                .to_string());
         }
         if i % 2 == 0 {
             lens.push(y);
@@ -557,9 +576,7 @@ fn parse_padding(padding: &str) -> Result<PaddingTables, String> {
         }
     }
     if max_len > 65553 {
-        return Err(
-            "total padding length must not be larger than 65553".to_string(),
-        );
+        return Err("total padding length must not be larger than 65553".to_string());
     }
     Ok((lens, gaps))
 }
@@ -583,15 +600,12 @@ fn roll_padding(
     gaps_cfg: &[[i64; 3]],
     rng: &mut impl Rng,
 ) -> (usize, Vec<i64>, Vec<i64>) {
-    let (lens_cfg, gaps_cfg): (Vec<[i64; 3]>, Vec<[i64; 3]>) =
-        if lens_cfg.is_empty() {
-            (
-                vec![[100, 111, 1111], [50, 0, 3333]],
-                vec![[75, 0, 111]],
-            )
-        } else {
-            (lens_cfg.to_vec(), gaps_cfg.to_vec())
-        };
+    let (lens_cfg, gaps_cfg): (Vec<[i64; 3]>, Vec<[i64; 3]>) = if lens_cfg.is_empty()
+    {
+        (vec![[100, 111, 1111], [50, 0, 3333]], vec![[75, 0, 111]])
+    } else {
+        (lens_cfg.to_vec(), gaps_cfg.to_vec())
+    };
     let mut total = 0usize;
     let mut lens = Vec::with_capacity(lens_cfg.len());
     for y in &lens_cfg {
@@ -669,7 +683,10 @@ impl RecordAead {
         self.aead
             .encrypt(
                 &nonce,
-                Payload { msg: plaintext, aad },
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
             )
             .expect("AEAD seal cannot fail with a valid key and nonce")
     }
@@ -692,7 +709,10 @@ impl RecordAead {
         self.aead
             .decrypt(
                 &nonce,
-                Payload { msg: ciphertext, aad },
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
             )
             .map_err(|_| ())
     }
@@ -760,8 +780,7 @@ impl XorState {
             // length becomes the next skip), then XOR the header bytes.
             let mut header = [0u8; 5];
             header[..self.out_header.len()].copy_from_slice(&self.out_header);
-            header[self.out_header.len()..]
-                .copy_from_slice(&buf[p..p + need]);
+            header[self.out_header.len()..].copy_from_slice(&buf[p..p + need]);
             self.out_skip = decode_header(&header).unwrap_or(0);
             self.out_header.clear();
             self.out_ctr.apply_keystream(&mut buf[p..p + need]);
@@ -798,8 +817,7 @@ impl XorState {
             }
             let mut header = [0u8; 5];
             header[..self.in_header.len()].copy_from_slice(&self.in_header);
-            header[self.in_header.len()..]
-                .copy_from_slice(&buf[p..p + need]);
+            header[self.in_header.len()..].copy_from_slice(&buf[p..p + need]);
             self.in_skip = decode_header(&header).unwrap_or(0);
             self.in_header.clear();
             p += need;
@@ -891,8 +909,7 @@ impl EncryptionClient {
             );
             let mut iv = [0u8; 16];
             rng.fill_bytes(&mut iv);
-            let (relays, nfs_key) =
-                build_relays(&self.config, &iv, &mut rng)?;
+            let (relays, nfs_key) = build_relays(&self.config, &iv, &mut rng)?;
             (padding_len, lens, gaps, iv, relays, nfs_key)
         };
         let iv_and_relays_len = 16 + self.config.relays_length;
@@ -958,12 +975,7 @@ impl EncryptionClient {
         // Download AEAD is established lazily on first Read from the
         // 16-byte serverRandom.
         let xor = if self.config.xor_mode == XorMode::Random {
-            Some(XorState::new(
-                new_ctr(&united, iv),
-                None,
-                hello.len(),
-                16,
-            ))
+            Some(XorState::new(new_ctr(&united, iv), None, hello.len(), 16))
         } else {
             None
         };
@@ -995,8 +1007,7 @@ impl EncryptionClient {
         // future stays `Send` (`ThreadRng` is not `Send`).
         let (mlkem_dk, mlkem_ek, x25519_key) = {
             let mut rng = rand::rng();
-            let (mlkem_dk, mlkem_ek) =
-                MlKem768::generate_keypair_from_rng(&mut rng);
+            let (mlkem_dk, mlkem_ek) = MlKem768::generate_keypair_from_rng(&mut rng);
             // See `build_relays`: raw bytes + `StaticSecret::from` instead
             // of `EphemeralSecret::random_from_rng` (rand_core 0.6 vs 0.10).
             let mut x25519_bytes = [0u8; 32];
@@ -1059,14 +1070,14 @@ impl EncryptionClient {
         // (explicit: the counter is not advanced).
         let mut sealed_pfs = vec![0u8; MLKEM768_CT_LEN + X25519_KEY_LEN + 16];
         stream.read_exact(&mut sealed_pfs).await?;
-        let pfs_plain = nfs
-            .open_with_nonce(&MAX_NONCE, &sealed_pfs, &[])
-            .map_err(|_| {
-                io_invalid(
-                    "vless encryption: failed to open server PFS reply \
+        let pfs_plain =
+            nfs.open_with_nonce(&MAX_NONCE, &sealed_pfs, &[])
+                .map_err(|_| {
+                    io_invalid(
+                        "vless encryption: failed to open server PFS reply \
                      (wrong static key or server does not speak vlessenc)",
-                )
-            })?;
+                    )
+                })?;
         debug_assert_eq!(pfs_plain.len(), MLKEM768_CT_LEN + X25519_KEY_LEN);
         let mlkem_shared = mlkem_dk
             .decapsulate_slice(&pfs_plain[..MLKEM768_CT_LEN])
@@ -1112,9 +1123,7 @@ impl EncryptionClient {
         let mut sealed_len = vec![0u8; 18];
         stream.read_exact(&mut sealed_len).await?;
         let len_plain = download.open(&sealed_len, &[]).map_err(|_| {
-            io_invalid(
-                "vless encryption: failed to open server padding length",
-            )
+            io_invalid("vless encryption: failed to open server padding length")
         })?;
         let peer_padding_len = decode_length(&len_plain[..2]);
 
@@ -1177,8 +1186,7 @@ fn build_relays(
                 let pubkey = PublicKey::from(&ephemeral);
                 relays[offset..offset + X25519_KEY_LEN]
                     .copy_from_slice(pubkey.as_bytes());
-                let shared =
-                    ephemeral.diffie_hellman(&PublicKey::from(*pub_bytes));
+                let shared = ephemeral.diffie_hellman(&PublicKey::from(*pub_bytes));
                 if !shared.was_contributory() {
                     return Err(io_invalid(
                         "vless encryption: non-contributory X25519 shared \
@@ -1188,8 +1196,7 @@ fn build_relays(
                 nfs_key = shared.as_bytes().to_vec();
             }
             StaticKey::MlKem768(key) => {
-                let (ciphertext, shared) =
-                    key.ek.encapsulate_with_rng(rng);
+                let (ciphertext, shared) = key.ek.encapsulate_with_rng(rng);
                 relays[offset..offset + MLKEM768_CT_LEN]
                     .copy_from_slice(ciphertext.as_slice());
                 nfs_key = shared.as_slice().to_vec();
@@ -1338,9 +1345,10 @@ impl EncryptedConn {
     fn complete_read_phase(&mut self, out: &mut ReadBuf<'_>) -> io::Result<bool> {
         match self.read_phase {
             ReadPhase::ServerRandom => {
-                let server_random: [u8; 16] = self.read_buf[..]
-                    .try_into()
-                    .map_err(|_| io_invalid("vless encryption: short serverRandom"))?;
+                let server_random: [u8; 16] =
+                    self.read_buf[..].try_into().map_err(|_| {
+                        io_invalid("vless encryption: short serverRandom")
+                    })?;
                 self.download =
                     Some(RecordAead::new(&server_random, &self.united_key));
                 if let Some(xor) = self.xor.as_mut() {
@@ -1425,7 +1433,8 @@ impl EncryptedConn {
         cx: &mut Context<'_>,
     ) -> Poll<io::Result<()>> {
         while !self.write_buf.is_empty() {
-            let n = ready!(Pin::new(&mut self.inner).poll_write(cx, &self.write_buf))?;
+            let n =
+                ready!(Pin::new(&mut self.inner).poll_write(cx, &self.write_buf))?;
             if n == 0 {
                 return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
             }
@@ -1463,9 +1472,7 @@ impl AsyncRead for EncryptedConn {
             let n = rb.filled().len();
             if n == 0 {
                 // Clean EOF at a record boundary; mid-record EOF is an error.
-                if this.read_filled == 0
-                    && this.read_phase == ReadPhase::Header
-                {
+                if this.read_filled == 0 && this.read_phase == ReadPhase::Header {
                     return Poll::Ready(Ok(()));
                 }
                 return Poll::Ready(Err(io::Error::new(
@@ -1660,9 +1667,7 @@ mod tests {
         assert!(parse_config("garbage").is_err());
         assert!(parse_config("mlkem768x25519plus.native.1rtt").is_err());
         // Empty key list (only a padding segment after the prefix).
-        assert!(
-            parse_config("mlkem768x25519plus.native.1rtt.100-35-35").is_err()
-        );
+        assert!(parse_config("mlkem768x25519plus.native.1rtt.100-35-35").is_err());
         // Bad base64 in a long segment.
         assert!(
             parse_config("mlkem768x25519plus.native.1rtt.!!!!!!!!!!!!!!!!!!!!")
@@ -1671,18 +1676,13 @@ mod tests {
         // Wrong key length: 33 bytes.
         let bad33 = b64(&[7u8; 33]);
         assert!(
-            parse_config(&format!(
-                "mlkem768x25519plus.native.1rtt.{bad33}"
-            ))
-            .is_err()
+            parse_config(&format!("mlkem768x25519plus.native.1rtt.{bad33}"))
+                .is_err()
         );
         // All-zero X25519 key.
         let zero = b64(&[0u8; 32]);
         assert!(
-            parse_config(&format!(
-                "mlkem768x25519plus.native.1rtt.{zero}"
-            ))
-            .is_err()
+            parse_config(&format!("mlkem768x25519plus.native.1rtt.{zero}")).is_err()
         );
         // ML-KEM key of 1183 / 1185 bytes.
         let mut rng = rand::rng();
@@ -1692,11 +1692,8 @@ mod tests {
             let mut b = ek_bytes.as_slice().to_vec();
             b.resize(len, 0);
             assert!(
-                parse_config(&format!(
-                    "mlkem768x25519plus.native.1rtt.{}",
-                    b64(&b)
-                ))
-                .is_err(),
+                parse_config(&format!("mlkem768x25519plus.native.1rtt.{}", b64(&b)))
+                    .is_err(),
                 "len {len} must be rejected"
             );
         }
@@ -1706,10 +1703,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(".");
         assert!(
-            parse_config(&format!(
-                "mlkem768x25519plus.native.1rtt.{keys}"
-            ))
-            .is_err()
+            parse_config(&format!("mlkem768x25519plus.native.1rtt.{keys}")).is_err()
         );
     }
 
@@ -1717,8 +1711,7 @@ mod tests {
 
     #[test]
     fn parse_padding_valid_and_defaults() {
-        let (lens, gaps) =
-            parse_padding("100-111-1111.75-0-111.50-0-3333").unwrap();
+        let (lens, gaps) = parse_padding("100-111-1111.75-0-111.50-0-3333").unwrap();
         assert_eq!(lens, vec![[100, 111, 1111], [50, 0, 3333]]);
         assert_eq!(gaps, vec![[75, 0, 111]]);
         let (lens, gaps) = parse_padding("").unwrap();
@@ -1745,10 +1738,7 @@ mod tests {
         assert!(parse_padding("abc-1-2").is_err());
         // Total max length > 65553 (Go sums max(min,max) over LENGTH
         // triples only, so two length triples are needed here).
-        assert!(parse_padding(
-            "100-40000-40000.75-0-111.50-30000-30000"
-        )
-        .is_err());
+        assert!(parse_padding("100-40000-40000.75-0-111.50-30000-30000").is_err());
         // A single 40000-byte length triple is legal in Go (40000 < 65553).
         assert!(parse_padding("100-40000-40000.100-40000-40000").is_ok());
     }
@@ -1758,8 +1748,8 @@ mod tests {
     #[test]
     fn raw_blake3_hash_matches_crate() {
         for len in [
-            0usize, 1, 63, 64, 65, 1023, 1024, 1025, 2048, 2049, 3072, 4096,
-            5000, 8192, 8193,
+            0usize, 1, 63, 64, 65, 1023, 1024, 1025, 2048, 2049, 3072, 4096, 5000,
+            8192, 8193,
         ] {
             let input: Vec<u8> =
                 (0..len).map(|i| (i.wrapping_mul(31) % 251) as u8).collect();
@@ -1782,12 +1772,9 @@ mod tests {
             &"b".repeat(1025),
             &"c".repeat(5000),
         ] {
-            for material in [
-                b"".as_slice(),
-                b"key material",
-                &[42u8; 96],
-                &[7u8; 2000],
-            ] {
+            for material in
+                [b"".as_slice(), b"key material", &[42u8; 96], &[7u8; 2000]]
+            {
                 assert_eq!(
                     raw_blake3::derive_key_raw(ctx.as_bytes(), material),
                     blake3::derive_key(ctx, material),
@@ -1806,48 +1793,56 @@ mod tests {
     #[test]
     fn chacha20poly1305_rfc8439_vector() {
         const KEY: [u8; 32] = [
-            0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a,
-            0x8b, 0x8c, 0x8d, 0x8e, 0x8f, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95,
-            0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
+            0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b,
+            0x8c, 0x8d, 0x8e, 0x8f, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97,
+            0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
         ];
         const NONCE: [u8; 12] = [
-            0x07, 0x00, 0x00, 0x00, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46,
-            0x47,
+            0x07, 0x00, 0x00, 0x00, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
         ];
         const AAD: [u8; 12] = [
-            0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6,
-            0xc7,
+            0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7,
         ];
         const PLAINTEXT: &[u8] = b"Ladies and Gentlemen of the class of '99: \
             If I could offer you only one tip for the future, sunscreen would be it.";
         const CIPHERTEXT: &[u8] = &[
-            0xd3, 0x1a, 0x8d, 0x34, 0x64, 0x8e, 0x60, 0xdb, 0x7b, 0x86, 0xaf,
-            0xbc, 0x53, 0xef, 0x7e, 0xc2, 0xa4, 0xad, 0xed, 0x51, 0x29, 0x6e,
-            0x08, 0xfe, 0xa9, 0xe2, 0xb5, 0xa7, 0x36, 0xee, 0x62, 0xd6, 0x3d,
-            0xbe, 0xa4, 0x5e, 0x8c, 0xa9, 0x67, 0x12, 0x82, 0xfa, 0xfb, 0x69,
-            0xda, 0x92, 0x72, 0x8b, 0x1a, 0x71, 0xde, 0x0a, 0x9e, 0x06, 0x0b,
-            0x29, 0x05, 0xd6, 0xa5, 0xb6, 0x7e, 0xcd, 0x3b, 0x36, 0x92, 0xdd,
-            0xbd, 0x7f, 0x2d, 0x77, 0x8b, 0x8c, 0x98, 0x03, 0xae, 0xe3, 0x28,
-            0x09, 0x1b, 0x58, 0xfa, 0xb3, 0x24, 0xe4, 0xfa, 0xd6, 0x75, 0x94,
-            0x55, 0x85, 0x80, 0x8b, 0x48, 0x31, 0xd7, 0xbc, 0x3f, 0xf4, 0xde,
-            0xf0, 0x8e, 0x4b, 0x7a, 0x9d, 0xe5, 0x76, 0xd2, 0x65, 0x86, 0xce,
-            0xc6, 0x4b, 0x61, 0x16,
+            0xd3, 0x1a, 0x8d, 0x34, 0x64, 0x8e, 0x60, 0xdb, 0x7b, 0x86, 0xaf, 0xbc,
+            0x53, 0xef, 0x7e, 0xc2, 0xa4, 0xad, 0xed, 0x51, 0x29, 0x6e, 0x08, 0xfe,
+            0xa9, 0xe2, 0xb5, 0xa7, 0x36, 0xee, 0x62, 0xd6, 0x3d, 0xbe, 0xa4, 0x5e,
+            0x8c, 0xa9, 0x67, 0x12, 0x82, 0xfa, 0xfb, 0x69, 0xda, 0x92, 0x72, 0x8b,
+            0x1a, 0x71, 0xde, 0x0a, 0x9e, 0x06, 0x0b, 0x29, 0x05, 0xd6, 0xa5, 0xb6,
+            0x7e, 0xcd, 0x3b, 0x36, 0x92, 0xdd, 0xbd, 0x7f, 0x2d, 0x77, 0x8b, 0x8c,
+            0x98, 0x03, 0xae, 0xe3, 0x28, 0x09, 0x1b, 0x58, 0xfa, 0xb3, 0x24, 0xe4,
+            0xfa, 0xd6, 0x75, 0x94, 0x55, 0x85, 0x80, 0x8b, 0x48, 0x31, 0xd7, 0xbc,
+            0x3f, 0xf4, 0xde, 0xf0, 0x8e, 0x4b, 0x7a, 0x9d, 0xe5, 0x76, 0xd2, 0x65,
+            0x86, 0xce, 0xc6, 0x4b, 0x61, 0x16,
         ];
         const TAG: &[u8] = &[
-            0x1a, 0xe1, 0x0b, 0x59, 0x4f, 0x09, 0xe2, 0x6a, 0x7e, 0x90, 0x2e,
-            0xcb, 0xd0, 0x60, 0x06, 0x91,
+            0x1a, 0xe1, 0x0b, 0x59, 0x4f, 0x09, 0xe2, 0x6a, 0x7e, 0x90, 0x2e, 0xcb,
+            0xd0, 0x60, 0x06, 0x91,
         ];
         let cipher = ChaCha20Poly1305::new_from_slice(&KEY).unwrap();
-        let nonce =
-            Nonce::<ChaCha20Poly1305>::try_from(NONCE.as_slice()).unwrap();
+        let nonce = Nonce::<ChaCha20Poly1305>::try_from(NONCE.as_slice()).unwrap();
         let sealed = cipher
-            .encrypt(&nonce, Payload { msg: PLAINTEXT, aad: &AAD })
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: PLAINTEXT,
+                    aad: &AAD,
+                },
+            )
             .unwrap();
         let mut expected = CIPHERTEXT.to_vec();
         expected.extend_from_slice(TAG);
         assert_eq!(sealed, expected);
         let opened = cipher
-            .decrypt(&nonce, Payload { msg: &sealed, aad: &AAD })
+            .decrypt(
+                &nonce,
+                Payload {
+                    msg: &sealed,
+                    aad: &AAD,
+                },
+            )
             .unwrap();
         assert_eq!(opened, PLAINTEXT);
     }
@@ -1933,10 +1928,7 @@ mod tests {
         }
         let pub2 = *PublicKey::from(&StaticSecret::from(priv2)).as_bytes();
         let config = EncryptionConfig {
-            keys: vec![
-                StaticKey::X25519(go_stat_pub()),
-                StaticKey::X25519(pub2),
-            ],
+            keys: vec![StaticKey::X25519(go_stat_pub()), StaticKey::X25519(pub2)],
             hash32s: vec![hash32(&go_stat_pub()), hash32(&pub2)],
             xor_mode: XorMode::Native,
             seconds: 0,
@@ -1949,8 +1941,8 @@ mod tests {
         assert_eq!(relays.len(), 96);
         // [mat1 32][hash32(pub2) masked by CTR(nfs1, iv) 32][mat2 32]
         let mat1: [u8; 32] = relays[..32].try_into().unwrap();
-        let nfs1 = StaticSecret::from(GO_STAT_PRIV)
-            .diffie_hellman(&PublicKey::from(mat1));
+        let nfs1 =
+            StaticSecret::from(GO_STAT_PRIV).diffie_hellman(&PublicKey::from(mat1));
         assert!(nfs1.was_contributory());
         // Unmask the hash slot with a fresh CTR from nfs1.
         let mut ctr = new_ctr(nfs1.as_bytes(), &iv);
@@ -1961,8 +1953,7 @@ mod tests {
         let mut mat2 = relays[64..96].to_vec();
         ctr.apply_keystream(&mut mat2);
         let mat2: [u8; 32] = mat2.try_into().unwrap();
-        let nfs2 = StaticSecret::from(priv2)
-            .diffie_hellman(&PublicKey::from(mat2));
+        let nfs2 = StaticSecret::from(priv2).diffie_hellman(&PublicKey::from(mat2));
         assert!(nfs2.was_contributory());
         assert_eq!(nfs_key, nfs2.as_bytes());
     }
@@ -1971,8 +1962,7 @@ mod tests {
 
     fn two_records() -> Vec<u8> {
         let mut wire = Vec::new();
-        for body in [b"hello".as_slice(), b"world, this is longer".as_slice()]
-        {
+        for body in [b"hello".as_slice(), b"world, this is longer".as_slice()] {
             let mut header = [0u8; 5];
             encode_header(&mut header, body.len() + 16);
             wire.extend_from_slice(&header);
@@ -1982,7 +1972,11 @@ mod tests {
         wire
     }
 
-    fn apply_chunked<F: FnMut(&mut [u8])>(buf: &mut [u8], sizes: &[usize], mut f: F) {
+    fn apply_chunked<F: FnMut(&mut [u8])>(
+        buf: &mut [u8],
+        sizes: &[usize],
+        mut f: F,
+    ) {
         let mut i = 0;
         let mut c = 0;
         while i < buf.len() {
@@ -2014,12 +2008,8 @@ mod tests {
             }
         }
         let mut back = masked.clone();
-        let mut in_state = XorState::new(
-            new_ctr(key, &iv),
-            Some(new_ctr(key, &iv)),
-            0,
-            0,
-        );
+        let mut in_state =
+            XorState::new(new_ctr(key, &iv), Some(new_ctr(key, &iv)), 0, 0);
         apply_chunked(&mut back, &[2, 13, 5, 3, 29], |chunk| {
             in_state.apply_in(chunk)
         });
@@ -2122,11 +2112,9 @@ mod tests {
             self: &Arc<Self>,
             mut stream: tokio::io::DuplexStream,
         ) -> io::Result<()> {
-            let mut iv_and_relays =
-                vec![0u8; 16 + self.relays_length];
+            let mut iv_and_relays = vec![0u8; 16 + self.relays_length];
             stream.read_exact(&mut iv_and_relays).await?;
-            let iv: [u8; 16] =
-                iv_and_relays[..16].try_into().expect("16-byte IV");
+            let iv: [u8; 16] = iv_and_relays[..16].try_into().expect("16-byte IV");
             let mut relays = iv_and_relays[16..].to_vec();
             // Unmask the relay chain (server.go order).
             let mut nfs_key = Vec::new();
@@ -2146,8 +2134,7 @@ mod tests {
                 }
                 match key {
                     FakeKey::X25519(priv_key) => {
-                        let peer_bytes: [u8; 32] = relays
-                            [offset..offset + 32]
+                        let peer_bytes: [u8; 32] = relays[offset..offset + 32]
                             .try_into()
                             .expect("32-byte pubkey");
                         if peer_bytes[31] > 127 {
@@ -2155,8 +2142,8 @@ mod tests {
                                 "highest bit of peer X25519 pubkey is set",
                             ));
                         }
-                        let shared = priv_key
-                            .diffie_hellman(&PublicKey::from(peer_bytes));
+                        let shared =
+                            priv_key.diffie_hellman(&PublicKey::from(peer_bytes));
                         if !shared.was_contributory() {
                             return Err(io_invalid(
                                 "non-contributory X25519 shared secret",
@@ -2188,15 +2175,13 @@ mod tests {
             let mut nfs = RecordAead::new(&iv, &nfs_key);
             let mut sealed_len = [0u8; 18];
             stream.read_exact(&mut sealed_len).await?;
-            let len_plain = nfs.open(&sealed_len, &[]).map_err(|_| {
-                io_invalid("server: failed to open hello length")
-            })?;
+            let len_plain = nfs
+                .open(&sealed_len, &[])
+                .map_err(|_| io_invalid("server: failed to open hello length"))?;
             let length = decode_length(&len_plain[..2]);
 
             if length == 32 {
-                return self
-                    .serve_0rtt(stream, nfs, nfs_key, iv)
-                    .await;
+                return self.serve_0rtt(stream, nfs, nfs_key, iv).await;
             }
             self.serve_1rtt(stream, nfs, nfs_key, iv, length).await
         }
@@ -2211,9 +2196,9 @@ mod tests {
             self.zero_rtt_count.fetch_add(1, Ordering::SeqCst);
             let mut sealed_ticket = vec![0u8; 32];
             stream.read_exact(&mut sealed_ticket).await?;
-            let ticket_plain = nfs.open(&sealed_ticket, &[]).map_err(|_| {
-                io_invalid("server: failed to open 0-RTT ticket")
-            })?;
+            let ticket_plain = nfs
+                .open(&sealed_ticket, &[])
+                .map_err(|_| io_invalid("server: failed to open 0-RTT ticket"))?;
             let ticket: [u8; 16] =
                 ticket_plain[..16].try_into().expect("16-byte ticket");
             let pfs_key = {
@@ -2271,9 +2256,9 @@ mod tests {
             }
             let mut sealed = vec![0u8; length];
             stream.read_exact(&mut sealed).await?;
-            let plain = nfs.open(&sealed, &[]).map_err(|_| {
-                io_invalid("server: failed to open PFS pubkeys")
-            })?;
+            let plain = nfs
+                .open(&sealed, &[])
+                .map_err(|_| io_invalid("server: failed to open PFS pubkeys"))?;
             let ek = EncapsulationKey768::new(
                 &KemKey::<EncapsulationKey768>::try_from(&plain[..1184])
                     .map_err(|_| io_invalid("bad ML-KEM ek"))?,
@@ -2284,9 +2269,8 @@ mod tests {
             rand::rng().fill_bytes(&mut seph);
             let ssecret = StaticSecret::from(seph);
             let spub = PublicKey::from(&ssecret);
-            let peer_bytes: [u8; 32] = plain[1184..1216]
-                .try_into()
-                .expect("32-byte pubkey");
+            let peer_bytes: [u8; 32] =
+                plain[1184..1216].try_into().expect("32-byte pubkey");
             let ss2 = ssecret.diffie_hellman(&PublicKey::from(peer_bytes));
             let mut pfs_key = [0u8; 64];
             pfs_key[..32].copy_from_slice(ss1.as_slice());
@@ -2304,18 +2288,14 @@ mod tests {
             rand::rng().fill_bytes(&mut ticket);
             ticket[..2].copy_from_slice(&(self.seconds as u16).to_be_bytes());
             if self.seconds > 0 {
-                self.sessions
-                    .lock()
-                    .unwrap()
-                    .insert(ticket, pfs_key);
+                self.sessions.lock().unwrap().insert(ticket, pfs_key);
             }
             let (pad_len, _lens, _gaps) = {
                 let (lens, gaps) =
                     parse_padding(&self.padding).expect("valid padding");
                 roll_padding(&lens, &gaps, &mut rand::rng())
             };
-            let sealed_pfs =
-                nfs.seal_with_nonce(&MAX_NONCE, &pfs_pub, &[]);
+            let sealed_pfs = nfs.seal_with_nonce(&MAX_NONCE, &pfs_pub, &[]);
             let sealed_ticket = upload.seal(&ticket, &[]);
             let ct3 = upload.seal(&encode_length(pad_len - 18), &[]);
             let zeros = vec![0u8; pad_len - 34];
@@ -2336,9 +2316,8 @@ mod tests {
             let client_pad_len = decode_length(&len_plain[..2]);
             let mut sealed_pad = vec![0u8; client_pad_len];
             stream.read_exact(&mut sealed_pad).await?;
-            nfs.open(&sealed_pad, &[]).map_err(|_| {
-                io_invalid("server: failed to open client padding")
-            })?;
+            nfs.open(&sealed_pad, &[])
+                .map_err(|_| io_invalid("server: failed to open client padding"))?;
 
             let xor = if self.xor_mode == XorMode::Random {
                 Some(XorState::new(
@@ -2368,9 +2347,7 @@ mod tests {
             loop {
                 match conn.read_record().await {
                     Ok(data) => conn.write_record(&data).await?,
-                    Err(e)
-                        if e.kind() == io::ErrorKind::UnexpectedEof =>
-                    {
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
                         return Ok(());
                     }
                     Err(e) => return Err(e),
@@ -2493,11 +2470,7 @@ mod tests {
             (conn, task)
         }
 
-        async fn echo(
-            &self,
-            buf_size: usize,
-            payload: &[u8],
-        ) -> Vec<u8> {
+        async fn echo(&self, buf_size: usize, payload: &[u8]) -> Vec<u8> {
             tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 self.echo_inner(buf_size, payload),
@@ -2506,11 +2479,7 @@ mod tests {
             .expect("echo timed out")
         }
 
-        async fn echo_inner(
-            &self,
-            buf_size: usize,
-            payload: &[u8],
-        ) -> Vec<u8> {
+        async fn echo_inner(&self, buf_size: usize, payload: &[u8]) -> Vec<u8> {
             let (mut conn, task) = self.connect(buf_size).await;
             conn.write_all(payload).await.unwrap();
             let mut got = Vec::new();
@@ -2521,14 +2490,11 @@ mod tests {
                 got.extend_from_slice(&buf[..n]);
             }
             drop(conn);
-            tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                task,
-            )
-            .await
-            .expect("server task hung")
-            .expect("server task panicked")
-            .unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5), task)
+                .await
+                .expect("server task hung")
+                .expect("server task panicked")
+                .unwrap();
             got
         }
     }
@@ -2569,10 +2535,7 @@ mod tests {
                 0,
                 "100-35-35",
             );
-            let h = Harness::new(
-                &x25519_config(mode, "1rtt", "100-35-35"),
-                server,
-            );
+            let h = Harness::new(&x25519_config(mode, "1rtt", "100-35-35"), server);
             let payload = b"xor mode echo";
             assert_eq!(h.echo(4096, payload).await, payload, "mode {mode}");
         }
@@ -2604,8 +2567,12 @@ mod tests {
             ml_kem::Seed::try_from(seed.as_slice()).unwrap(),
         );
         let ek = dk.encapsulation_key().clone();
-        let server =
-            FakeServer::new(vec![FakeKey::MlKem(dk)], XorMode::Native, 0, "100-35-35");
+        let server = FakeServer::new(
+            vec![FakeKey::MlKem(dk)],
+            XorMode::Native,
+            0,
+            "100-35-35",
+        );
         let h = Harness::new(
             &format!(
                 "mlkem768x25519plus.native.1rtt.{}.100-35-35",
@@ -2651,33 +2618,20 @@ mod tests {
                     ],
                 )
             };
-            let server = FakeServer::new(
-                server_keys,
-                XorMode::Native,
-                0,
-                "100-35-35",
-            );
+            let server =
+                FakeServer::new(server_keys, XorMode::Native, 0, "100-35-35");
             let h = Harness::new(
-                &format!(
-                    "mlkem768x25519plus.native.1rtt.{client_keys}.100-35-35"
-                ),
+                &format!("mlkem768x25519plus.native.1rtt.{client_keys}.100-35-35"),
                 server,
             );
             let payload = b"multikey relay echo";
-            assert_eq!(
-                h.echo(4096, payload).await,
-                payload,
-                "order {order}"
-            );
+            assert_eq!(h.echo(4096, payload).await, payload, "order {order}");
         }
     }
 
     #[tokio::test]
     async fn handshake_default_padding() {
-        let h = Harness::new(
-            &x25519_config("native", "1rtt", ""),
-            x25519_server(),
-        );
+        let h = Harness::new(&x25519_config("native", "1rtt", ""), x25519_server());
         assert_eq!(h.echo(8192, b"default padding").await, b"default padding");
     }
 
@@ -2694,10 +2648,7 @@ mod tests {
         );
         // A 64-byte duplex forces every hello/record to arrive split into
         // many small chunks.
-        assert_eq!(
-            h.echo(64, b"split delivery").await,
-            b"split delivery"
-        );
+        assert_eq!(h.echo(64, b"split delivery").await, b"split delivery");
     }
 
     #[tokio::test]
@@ -2740,8 +2691,10 @@ mod tests {
 
         // A fresh server that never saw the ticket rejects it.
         let server_b = server_a.with_reject_tickets();
-        let hb =
-            Harness { client: Arc::clone(&h.client), server: server_b };
+        let hb = Harness {
+            client: Arc::clone(&h.client),
+            server: server_b,
+        };
         let (mut conn, task) = hb.connect(4096).await;
         // The 0-RTT hello goes out with the first record write; the
         // server answers with noise, so the first read must fail with the

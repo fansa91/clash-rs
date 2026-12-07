@@ -39,7 +39,8 @@ impl TryFrom<&OutboundVless> for Handler {
             );
         }
 
-        let tls: Option<TransportLayer> = if let Some(ref reality_opts) =            s.reality_opts
+        let tls: Option<TransportLayer> = if let Some(ref reality_opts) =
+            s.reality_opts
         {
             // vless with reality
 
@@ -121,7 +122,11 @@ impl TryFrom<&OutboundVless> for Handler {
         // encryption; a malformed value is a config error.
         let encryption = match s.encryption.as_deref() {
             None => None,
-            Some(value) => crate::proxy::vless::encryption::EncryptionClient::from_config(value)?,
+            Some(value) => {
+                crate::proxy::vless::encryption::EncryptionClient::from_config(
+                    value,
+                )?
+            }
         };
 
         Ok(Handler::new(HandlerOptions {
@@ -341,19 +346,14 @@ mod tests {
         // any non-zero 32-byte base64url key works here.
         let key = {
             use base64::Engine as _;
-            base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .encode([0xabu8; 32])
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0xabu8; 32])
         };
         for encryption in [
             None,
             Some("".to_string()),
             Some("none".to_string()),
-            Some(format!(
-                "mlkem768x25519plus.native.1rtt.{key}.100-35-35"
-            )),
-            Some(format!(
-                "mlkem768x25519plus.random.0rtt.{key}"
-            )),
+            Some(format!("mlkem768x25519plus.native.1rtt.{key}.100-35-35")),
+            Some(format!("mlkem768x25519plus.random.0rtt.{key}")),
         ] {
             let config = OutboundVless {
                 common_opts: CommonConfigOptions {
