@@ -333,17 +333,22 @@ fn new_ctr(key_material: &[u8], iv: &[u8; 16]) -> Ctr128BE<Aes256> {
 #[derive(Clone)]
 enum StaticKey {
     X25519([u8; 32]),
-    MlKem768 {
-        ek: EncapsulationKey768,
-        raw: [u8; MLKEM768_EK_LEN],
-    },
+    MlKem768(Box<MlKem768Key>),
+}
+
+/// ML-KEM-768 static key, boxed: the encapsulation key plus its raw bytes
+/// are 1184+ bytes, far larger than the 32-byte X25519 variant.
+#[derive(Clone)]
+struct MlKem768Key {
+    ek: EncapsulationKey768,
+    raw: [u8; MLKEM768_EK_LEN],
 }
 
 impl StaticKey {
     fn raw_bytes(&self) -> &[u8] {
         match self {
             StaticKey::X25519(b) => b.as_slice(),
-            StaticKey::MlKem768 { raw, .. } => raw.as_slice(),
+            StaticKey::MlKem768(key) => key.raw.as_slice(),
         }
     }
 
@@ -351,7 +356,7 @@ impl StaticKey {
     fn material_len(&self) -> usize {
         match self {
             StaticKey::X25519(_) => X25519_KEY_LEN,
-            StaticKey::MlKem768 { .. } => MLKEM768_CT_LEN,
+            StaticKey::MlKem768(_) => MLKEM768_CT_LEN,
         }
     }
 }
@@ -455,7 +460,9 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
                      encapsulation key"
                         .to_string()
                 })?;
-                keys.push(StaticKey::MlKem768 { ek, raw });
+                keys.push(StaticKey::MlKem768(Box::new(MlKem768Key {
+                    ek, raw,
+                })));
             }
             n => {
                 return Err(format!(
@@ -498,12 +505,13 @@ fn parse_config(value: &str) -> Result<Option<EncryptionConfig>, String> {
     }))
 }
 
+/// Parsed padding tables: (length triples, gap triples).
+type PaddingTables = (Vec<[i64; 3]>, Vec<[i64; 3]>);
+
 /// Go `ParsePadding`: segments split by `.`; even indices are length
 /// triples `[probability, min, max]`, odd indices are gap triples
 /// `[probability, min-ms, max-ms]`.
-fn parse_padding(
-    padding: &str,
-) -> Result<(Vec<[i64; 3]>, Vec<[i64; 3]>), String> {
+fn parse_padding(padding: &str) -> Result<PaddingTables, String> {
     let mut lens = Vec::new();
     let mut gaps = Vec::new();
     if padding.is_empty() {
@@ -857,12 +865,11 @@ impl EncryptionClient {
     /// Expire the stored ticket, but only if it is the one this connection
     /// used (Go checks `bytes.HasPrefix(UnitedKey, Client.PfsKey)`).
     fn expire_ticket(&self, pfs_key: &[u8; 64]) {
-        if let Ok(mut guard) = self.ticket.lock() {
-            if let Some(ticket) = guard.as_ref()
-                && ticket.pfs_key == *pfs_key
-            {
-                *guard = None;
-            }
+        if let Ok(mut guard) = self.ticket.lock()
+            && let Some(ticket) = guard.as_ref()
+            && ticket.pfs_key == *pfs_key
+        {
+            *guard = None;
         }
     }
 
@@ -1150,7 +1157,7 @@ impl EncryptionClient {
 fn build_relays(
     config: &EncryptionConfig,
     iv: &[u8; 16],
-    rng: &mut (impl Rng + CryptoRng),
+    rng: &mut impl CryptoRng,
 ) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let mut relays = vec![0u8; config.relays_length];
     let mut nfs_key = Vec::new();
@@ -1180,8 +1187,9 @@ fn build_relays(
                 }
                 nfs_key = shared.as_bytes().to_vec();
             }
-            StaticKey::MlKem768 { ek, .. } => {
-                let (ciphertext, shared) = ek.encapsulate_with_rng(rng);
+            StaticKey::MlKem768(key) => {
+                let (ciphertext, shared) =
+                    key.ek.encapsulate_with_rng(rng);
                 relays[offset..offset + MLKEM768_CT_LEN]
                     .copy_from_slice(ciphertext.as_slice());
                 nfs_key = shared.as_slice().to_vec();
@@ -1453,7 +1461,6 @@ impl AsyncRead for EncryptedConn {
             let mut rb = ReadBuf::new(&mut this.read_buf[this.read_filled..]);
             ready!(Pin::new(&mut this.inner).poll_read(cx, &mut rb))?;
             let n = rb.filled().len();
-            drop(rb);
             if n == 0 {
                 // Clean EOF at a record boundary; mid-record EOF is an error.
                 if this.read_filled == 0
