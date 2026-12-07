@@ -1,4 +1,4 @@
-use self::{stream::VlessStream, vision::VisionStream};
+use self::{encryption::EncryptionClient, stream::VlessStream, vision::VisionStream};
 use super::{
     AnyStream, ConnectorType, DialWithConnector, HandlerCommonOptions,
     OutboundHandler, OutboundType, PlainProxyAPIResponse,
@@ -24,6 +24,7 @@ use std::{collections::HashMap, io, sync::Arc};
 use tracing::debug;
 
 mod datagram;
+pub mod encryption;
 mod stream;
 mod vision;
 
@@ -37,6 +38,10 @@ pub struct HandlerOptions {
     pub transport: Option<TransportLayer>,
     pub tls: Option<TransportLayer>,
     pub flow: Option<String>,
+    /// VLESS Encryption client (`encryption:` config value), shared by all
+    /// connections of this outbound so 0-RTT tickets survive across them.
+    /// `None` means no encryption (existing behavior).
+    pub encryption: Option<Arc<EncryptionClient>>,
 }
 
 pub struct Handler {
@@ -76,14 +81,30 @@ impl Handler {
 
         // Only Vision can trigger a splice; everything else takes the plain
         // TLS path so it doesn't pay for per-record reads in `RecordChunkIo`.
+        //
+        // With VLESS Encryption, Xray sets CanSpliceCopy = 3: Vision must
+        // NOT splice through the encrypted stream (the bytes below Vision
+        // are encrypted records, not TLS). The Vision framing itself still
+        // runs — it sits above the VLESS stream — but the TLS layer is
+        // wrapped without the splice flag, so no splice can ever engage.
         let (s, vision_opts) = match self.opts.tls.as_ref() {
-            Some(tls) if use_vision => tls.wrap_spliced(s).await?,
+            Some(tls) if use_vision && self.opts.encryption.is_none() => {
+                tls.wrap_spliced(s).await?
+            }
             Some(tls) => (tls.wrap(s).await?, None),
             None => (s, None),
         };
 
         let s = if let Some(transport) = self.opts.transport.as_ref() {
             transport.wrap(s).await?
+        } else {
+            s
+        };
+
+        // VLESS Encryption handshake runs on the transport stream, before
+        // the VLESS request is written (Xray `proxy/vless/outbound`).
+        let s = if let Some(encryption) = self.opts.encryption.as_ref() {
+            encryption.handshake(s).await?
         } else {
             s
         };
@@ -398,6 +419,7 @@ mod tests {
             tls: tls_client(None),
             transport: Some(TransportLayer::Ws(ws_client)),
             flow: None,
+            encryption: None,
         };
         let handler = Arc::new(Handler::new(opts));
 
@@ -496,6 +518,7 @@ mod tests {
             tls: tls_client(Some(vec!["h2".to_owned()])),
             transport: Some(TransportLayer::Xhttp(xhttp_client)),
             flow: None,
+            encryption: None,
         };
         let handler = Arc::new(Handler::new(opts));
 

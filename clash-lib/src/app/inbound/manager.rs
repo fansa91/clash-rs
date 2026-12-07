@@ -257,6 +257,16 @@ impl InboundManager {
                                     users.len()
                                 );
                             }
+                            if let (InboundOpts::Juicity { users, .. }, Some(tx)) =
+                                (&opts, &entry.users_tx)
+                                && tx.send(users.clone()).is_ok()
+                            {
+                                info!(
+                                    "inbound provider {provider_name}: juicity \
+                                     user list updated in place ({} users)",
+                                    users.len()
+                                );
+                            }
                             new_handles.insert(opts, entry);
                         } else {
                             opts_to_start.push(opts);
@@ -300,7 +310,8 @@ impl InboundManager {
                         let (users_rx, users_tx) = match &opts {
                             InboundOpts::Shadowsocks { users, .. }
                             | InboundOpts::Anytls { users, .. }
-                            | InboundOpts::Hysteria2 { users, .. } => {
+                            | InboundOpts::Hysteria2 { users, .. }
+                            | InboundOpts::Juicity { users, .. } => {
                                 let (tx, rx) =
                                     tokio::sync::watch::channel(users.clone());
                                 (Some(rx), Some(tx))
@@ -310,7 +321,8 @@ impl InboundManager {
                         #[cfg(not(feature = "shadowsocks"))]
                         let (users_rx, users_tx) = match &opts {
                             InboundOpts::Anytls { users, .. }
-                            | InboundOpts::Hysteria2 { users, .. } => {
+                            | InboundOpts::Hysteria2 { users, .. }
+                            | InboundOpts::Juicity { users, .. } => {
                                 let (tx, rx) =
                                     tokio::sync::watch::channel(users.clone());
                                 (Some(rx), Some(tx))
@@ -394,7 +406,8 @@ impl InboundManager {
             let (users_rx, users_tx) = match opts {
                 InboundOpts::Shadowsocks { users, .. }
                 | InboundOpts::Anytls { users, .. }
-                | InboundOpts::Hysteria2 { users, .. } => {
+                | InboundOpts::Hysteria2 { users, .. }
+                | InboundOpts::Juicity { users, .. } => {
                     let (tx, rx) = tokio::sync::watch::channel(users.clone());
                     (Some(rx), Some(tx))
                 }
@@ -403,7 +416,8 @@ impl InboundManager {
             #[cfg(not(feature = "shadowsocks"))]
             let (users_rx, users_tx) = match opts {
                 InboundOpts::Anytls { users, .. }
-                | InboundOpts::Hysteria2 { users, .. } => {
+                | InboundOpts::Hysteria2 { users, .. }
+                | InboundOpts::Juicity { users, .. } => {
                     let (tx, rx) = tokio::sync::watch::channel(users.clone());
                     (Some(rx), Some(tx))
                 }

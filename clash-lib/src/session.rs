@@ -389,6 +389,7 @@ pub enum Type {
     Shadowsocks,
     Anytls,
     Hysteria2,
+    Juicity,
     Ignore,
 }
 
@@ -405,6 +406,7 @@ impl Display for Type {
             Self::Shadowsocks => "SHADOWSOCKS",
             Self::Anytls => "ANYTLS",
             Self::Hysteria2 => "HYSTERIA2",
+            Self::Juicity => "JUICITY",
             Self::Ignore => "IGNORE",
         })
     }
@@ -442,6 +444,8 @@ impl std::str::FromStr for Type {
             || s.eq_ignore_ascii_case("HY2")
         {
             Ok(Self::Hysteria2)
+        } else if s.eq_ignore_ascii_case("JUICITY") {
+            Ok(Self::Juicity)
         } else if s.eq_ignore_ascii_case("IGNORE") || s.eq_ignore_ascii_case("INNER")
         {
             Ok(Self::Ignore)

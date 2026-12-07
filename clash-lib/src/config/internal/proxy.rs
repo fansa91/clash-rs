@@ -78,6 +78,8 @@ pub enum OutboundProxyProtocol {
     Naive(OutboundNaive),
     #[serde(rename = "hysteria2")]
     Hysteria2(OutboundHysteria2),
+    #[serde(rename = "juicity")]
+    Juicity(OutboundJuicity),
     #[serde(rename = "ssh")]
     #[cfg(feature = "ssh")]
     Ssh(OutboundSsh),
@@ -112,6 +114,7 @@ impl OutboundProxyProtocol {
             #[cfg(feature = "naive")]
             OutboundProxyProtocol::Naive(naive) => &naive.common_opts.name,
             OutboundProxyProtocol::Hysteria2(hysteria2) => &hysteria2.name,
+            OutboundProxyProtocol::Juicity(juicity) => &juicity.common_opts.name,
             #[cfg(feature = "ssh")]
             OutboundProxyProtocol::Ssh(ssh) => &ssh.common_opts.name,
             #[cfg(feature = "shadowquic")]
@@ -159,6 +162,7 @@ impl Display for OutboundProxyProtocol {
             #[cfg(feature = "naive")]
             OutboundProxyProtocol::Naive(_) => write!(f, "Naive"),
             OutboundProxyProtocol::Hysteria2(_) => write!(f, "Hysteria2"),
+            OutboundProxyProtocol::Juicity(_) => write!(f, "Juicity"),
             #[cfg(feature = "ssh")]
             OutboundProxyProtocol::Ssh(_) => write!(f, "Ssh"),
             #[cfg(feature = "shadowquic")]
@@ -386,6 +390,11 @@ pub struct OutboundVless {
     pub reality_opts: Option<RealityOpt>,
     pub flow: Option<String>,
     pub client_fingerprint: Option<String>,
+    /// VLESS Encryption config string, e.g.
+    /// `mlkem768x25519plus.native.1rtt.<base64url-key>`. `""` / `"none"` /
+    /// absent means no encryption. See
+    /// `proxy::vless::encryption::EncryptionClient`.
+    pub encryption: Option<String>,
     /// File path or inline PEM client certificate for mTLS.
     /// Must be set together with `tls-key`.
     pub tls_cert: Option<String>,
@@ -453,6 +462,47 @@ pub struct OutboundTuic {
     pub gc_lifetime: Option<u64>,
     pub send_window: Option<u64>,
     pub receive_window: Option<u64>,
+    /// File path or inline PEM client certificate for mTLS.
+    /// Must be set together with `tls-key`.
+    pub tls_cert: Option<String>,
+    /// File path or inline PEM client private key for mTLS.
+    /// Must be set together with `tls-cert`.
+    pub tls_key: Option<String>,
+}
+
+/// Juicity outbound (QUIC, `juicity://`).
+///
+/// Wire format follows the Go reference (`juicity/juicity` via
+/// `daeuniverse/outbound`): QUIC/TLS 1.3, ALPN `h3`, per-connection
+/// auth `[VER=0][TYPE=0][UUID 16][TOKEN 32]` where the token is the
+/// TUIC `GenToken` (TLS keying-material export, label = raw UUID
+/// bytes, context = password bytes), and per-stream header
+/// `[network 1=TCP/3=UDP][trojanc Metadata]`.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
+#[serde(rename_all = "kebab-case")]
+pub struct OutboundJuicity {
+    #[serde(flatten)]
+    pub common_opts: CommonConfigOptions,
+    pub uuid: Uuid,
+    pub password: String,
+    /// override field 'server' dns record
+    pub ip: Option<String>,
+    /// h3
+    pub alpn: Option<Vec<String>>,
+    pub sni: Option<String>,
+    #[serde(alias = "skip-cert-verify")]
+    pub allow_insecure: Option<bool>,
+    /// SHA-256 chain hash of the server certificate (Go
+    /// `GenerateCertChainHash`: iterative SHA-256 over the DER chain),
+    /// base64url, base64 or hex. When set, PKI verification is skipped
+    /// and only this hash is checked.
+    pub pinned_certchain_sha256: Option<String>,
+    /// `bbr` (default) | `cubic` | `new_reno`
+    pub congestion_control: Option<String>,
+    /// `stream` (default) | `native`: UDP relay mode. `native` uses
+    /// underlay UDP (Shadowsocks-AEAD chacha20-poly1305 over the QUIC
+    /// transport socket); `stream` carries UDP over QUIC bi-streams.
+    pub udp_relay_mode: Option<String>,
     /// File path or inline PEM client certificate for mTLS.
     /// Must be set together with `tls-key`.
     pub tls_cert: Option<String>,

@@ -41,7 +41,7 @@ use crate::{
         direct::{self},
         fallback,
         group::smart,
-        hysteria2, loadbalance, reject, relay,
+        hysteria2, juicity, loadbalance, reject, relay,
         selector::{self, ThreadSafeSelectorControl},
         socks, trojan, urltest,
         utils::{DirectConnector, OutboundHandlerRegistry, ProxyConnector},
@@ -525,6 +525,18 @@ impl OutboundManager {
                         .map(|x: tuic::Handler| Arc::new(x) as _)
                         .inspect_err(|e| {
                             error!("failed to load tuic outbound {}: {}", name, e);
+                        })
+                        .ok()
+                }
+                OutboundProxyProtocol::Juicity(j) => {
+                    let name = j.common_opts.name.clone();
+                    j.try_into()
+                        .map(|x: juicity::Handler| Arc::new(x) as _)
+                        .inspect_err(|e| {
+                            error!(
+                                "failed to load juicity outbound {}: {}",
+                                name, e
+                            );
                         })
                         .ok()
                 }
