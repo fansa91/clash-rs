@@ -118,6 +118,17 @@ impl TryFrom<&OutboundVless> for Handler {
             }
         };
 
+        // VLESS Encryption (`encryption:`): "" / "none" / absent means no
+        // encryption; a malformed value is a config error.
+        let encryption = match s.encryption.as_deref() {
+            None => None,
+            Some(value) => {
+                crate::proxy::vless::encryption::EncryptionClient::from_config(
+                    value,
+                )?
+            }
+        };
+
         Ok(Handler::new(HandlerOptions {
             name: s.common_opts.name.to_owned(),
             common_opts: HandlerCommonOptions {
@@ -189,6 +200,7 @@ impl TryFrom<&OutboundVless> for Handler {
                 .flatten(),
             tls,
             flow: s.flow.clone(),
+            encryption,
         }))
     }
 }
@@ -324,6 +336,79 @@ mod tests {
             handler.is_ok(),
             "VLess handler with xhttp network should parse successfully"
         );
+    }
+
+    #[test]
+    fn test_vless_encryption_valid_and_none() {
+        crate::setup_default_crypto_provider();
+        // A valid encryption string is accepted. The key below is the
+        // all-0x01..0x20 X25519 test vector's static pubkey is not used;
+        // any non-zero 32-byte base64url key works here.
+        let key = {
+            use base64::Engine as _;
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0xabu8; 32])
+        };
+        for encryption in [
+            None,
+            Some("".to_string()),
+            Some("none".to_string()),
+            Some(format!("mlkem768x25519plus.native.1rtt.{key}.100-35-35")),
+            Some(format!("mlkem768x25519plus.random.0rtt.{key}")),
+        ] {
+            let config = OutboundVless {
+                common_opts: CommonConfigOptions {
+                    name: "test-enc".to_string(),
+                    server: "example.com".to_string(),
+                    port: 443,
+                    ..Default::default()
+                },
+                uuid: "test-uuid".to_string(),
+                udp: Some(true),
+                tls: Some(true),
+                skip_cert_verify: Some(true),
+                server_name: Some("example.com".to_string()),
+                network: Some("tcp".to_string()),
+                encryption,
+                ..Default::default()
+            };
+            assert!(
+                Handler::try_from(&config).is_ok(),
+                "encryption config should parse"
+            );
+        }
+    }
+
+    #[test]
+    fn test_vless_encryption_invalid() {
+        crate::setup_default_crypto_provider();
+        for bad in [
+            "mlkem768x25519plus.bogus.1rtt",
+            "mlkem768x25519plus.native.bogus",
+            "garbage",
+            "mlkem768x25519plus.native.1rtt.100-35-35",
+        ] {
+            let config = OutboundVless {
+                common_opts: CommonConfigOptions {
+                    name: "test-enc-bad".to_string(),
+                    server: "example.com".to_string(),
+                    port: 443,
+                    ..Default::default()
+                },
+                uuid: "test-uuid".to_string(),
+                udp: Some(true),
+                tls: Some(true),
+                skip_cert_verify: Some(true),
+                server_name: Some("example.com".to_string()),
+                network: Some("tcp".to_string()),
+                encryption: Some(bad.to_string()),
+                ..Default::default()
+            };
+            let err = Handler::try_from(&config).unwrap_err();
+            assert!(
+                err.to_string().contains("invalid vless encryption"),
+                "unexpected error for {bad:?}: {err}"
+            );
+        }
     }
 
     #[test]

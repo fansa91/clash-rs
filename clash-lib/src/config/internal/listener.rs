@@ -121,6 +121,29 @@ pub enum InboundOpts {
         #[serde(default)]
         users: Vec<InboundUser>,
     },
+    #[serde(alias = "juicity")]
+    Juicity {
+        #[serde(flatten)]
+        common_opts: CommonInboundOpts,
+        /// Single-user shorthand: `<uuid>:<password>`. Used only when
+        /// `users` is empty.
+        #[serde(default)]
+        password: String,
+        /// File path or inline PEM certificate chain. When absent, an
+        /// ephemeral self-signed certificate is generated at startup.
+        #[serde(default)]
+        certificate: Option<String>,
+        /// File path or inline PEM private key. When absent, an ephemeral
+        /// self-signed certificate is generated at startup.
+        #[serde(rename = "private-key", default)]
+        private_key: Option<String>,
+        /// Multi-user list, mirroring the Go server's `users` map
+        /// (`uuid -> password`): each entry's `name` is the UUID
+        /// string and `password` is that user's password. When empty,
+        /// `password` (`<uuid>:<password>`) is used directly.
+        #[serde(default)]
+        users: Vec<InboundUser>,
+    },
 }
 
 /// Equality and hashing for `InboundOpts` intentionally exclude the `users`
@@ -237,6 +260,22 @@ impl PartialEq for InboundOpts {
                     ..
                 },
             ) => a == b && pa == pb && ca == cb && pka == pkb,
+            (
+                InboundOpts::Juicity {
+                    common_opts: a,
+                    password: pa,
+                    certificate: ca,
+                    private_key: pka,
+                    ..
+                },
+                InboundOpts::Juicity {
+                    common_opts: b,
+                    password: pb,
+                    certificate: cb,
+                    private_key: pkb,
+                    ..
+                },
+            ) => a == b && pa == pb && ca == cb && pka == pkb,
             _ => false,
         }
     }
@@ -322,6 +361,19 @@ impl std::hash::Hash for InboundOpts {
                 private_key.hash(state);
                 // `users` intentionally excluded — handled via watch channel
             }
+            InboundOpts::Juicity {
+                common_opts,
+                password,
+                certificate,
+                private_key,
+                ..
+            } => {
+                common_opts.hash(state);
+                password.hash(state);
+                certificate.hash(state);
+                private_key.hash(state);
+                // `users` intentionally excluded — handled via watch channel
+            }
         }
     }
 }
@@ -341,6 +393,7 @@ impl InboundOpts {
             InboundOpts::Shadowsocks { common_opts, .. } => common_opts,
             InboundOpts::Anytls { common_opts, .. } => common_opts,
             InboundOpts::Hysteria2 { common_opts, .. } => common_opts,
+            InboundOpts::Juicity { common_opts, .. } => common_opts,
         }
     }
 
@@ -358,6 +411,7 @@ impl InboundOpts {
             InboundOpts::Shadowsocks { common_opts, .. } => common_opts,
             InboundOpts::Anytls { common_opts, .. } => common_opts,
             InboundOpts::Hysteria2 { common_opts, .. } => common_opts,
+            InboundOpts::Juicity { common_opts, .. } => common_opts,
         }
     }
 
@@ -375,6 +429,7 @@ impl InboundOpts {
             InboundOpts::Shadowsocks { .. } => "shadowsocks",
             InboundOpts::Anytls { .. } => "anytls",
             InboundOpts::Hysteria2 { .. } => "hysteria2",
+            InboundOpts::Juicity { .. } => "juicity",
         }
     }
 }

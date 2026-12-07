@@ -25,7 +25,7 @@ use crate::{
     proxy::{
         AnyOutboundHandler, anytls,
         direct::{self},
-        hysteria2, reject, socks, trojan,
+        hysteria2, juicity, reject, socks, trojan,
         utils::{
             DirectConnector, OutboundHandlerRegistry, ProxyConnector,
             RemoteConnector,
@@ -225,6 +225,10 @@ impl ProxySetProvider {
                             }
                             OutboundProxyProtocol::Hysteria2(h) => {
                                 let h: hysteria2::Handler = h.try_into()?;
+                                Ok(Arc::new(h) as _)
+                            }
+                            OutboundProxyProtocol::Juicity(j) => {
+                                let h: juicity::Handler = j.try_into()?;
                                 Ok(Arc::new(h) as _)
                             }
                             #[cfg(feature = "ssh")]

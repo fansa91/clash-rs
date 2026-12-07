@@ -36,7 +36,7 @@ ring = [
 ]
 
 # Protos
-shadowsocks = ["dep:shadowsocks", "dep:blake3"]
+shadowsocks = ["dep:shadowsocks"]
 tuic = ["dep:wind-tuic", "dep:wind-core", "dep:wind-quic", "dep:wind-quinn"]
 naive = ["dep:wind-naive", "dep:wind-core"]
 naive-dynamic = ["naive", "wind-naive/dynamic"]
@@ -127,13 +127,18 @@ ip_network_table-deps-treebitmap = "0.5"
 # Algorithms
 crc32fast = "1"
 hmac = "0.13"
+hkdf = "0.13"
 sha1 = "0.11"
 sha2 = "0.11"
 md-5 = "0.11"
 chacha20poly1305 = "0.11"
 aead = { version = "0.5", features = ["std"] }
 aes = "0.9"
-blake3 = { version = "1", optional = true }
+ctr = "0.10"
+blake3 = { version = "1" }
+ml-kem = "0.3"
+kem = "0.3"
+x25519-dalek = "2"
 aes-gcm = "0.11"
 cfb-mode = "0.9"
 const-fnv1a-hash = "1"

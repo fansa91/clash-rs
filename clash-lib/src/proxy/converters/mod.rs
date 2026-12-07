@@ -1,5 +1,6 @@
 pub mod anytls;
 pub mod hysteria2;
+pub mod juicity;
 #[cfg(feature = "naive")]
 pub mod naive;
 #[cfg(feature = "shadowquic")]

@@ -208,6 +208,24 @@
               keyFile: /certs/example.org-key.pem
           grpcSettings:
             serviceName: example
+      # VLESS Encryption (Xray >= 25.2): the decryption string is generated
+      # fresh for every benchmark run (see run_proxy_throughput.rs) and never
+      # committed; the matching client `encryption:` string goes to both
+      # cores (clash-rs and mihomo both implement it).
+      - listen: 0.0.0.0
+        port: 10004
+        protocol: vless
+        settings:
+          clients:
+          - id: $uuid
+          decryption: $vless_decryption
+        streamSettings:
+          network: tcp
+          security: tls
+          tlsSettings:
+            certificates:
+            - certificateFile: /certs/example.org.pem
+              keyFile: /certs/example.org-key.pem
       outbounds:
       - protocol: freedom
   mounts:
@@ -384,6 +402,23 @@
         zero-rtt: true
       outbound:
         type: direct
+- name: juicity
+  # No published juicity image is pinned: the runner builds the image
+  # from a pinned juicity/juicity commit on demand (see
+  # `ensure_juicity_image` in bench/run_proxy_throughput.rs). Locally:
+  #   git clone https://github.com/juicity/juicity && docker build -t juicity-bench:latest .
+  # The image's default command runs `juicity-server run -c /etc/juicity/server.json`.
+  image: juicity-bench:latest
+  configs:
+    /etc/juicity/server.json:
+      listen: 0.0.0.0:10002
+      users:
+        $uuid: $password
+      certificate: /certs/example.org.pem
+      private_key: /certs/example.org-key.pem
+      congestion_control: bbr
+  mounts:
+    /certs: clash-bin/tests/data/config/certs
 - name: ssh
   image: docker.io/linuxserver/openssh-server@sha256:b07414bb329b86a00525c9256711a7855fc3a369e9f62c36f1de8d1923197580
   configs:

@@ -8,6 +8,9 @@ use crate::{
             Hysteria2Inbound, InboundOptions as Hysteria2InboundOptions,
         },
         inbound::InboundHandlerTrait,
+        juicity::inbound::{
+            InboundOptions as JuicityInboundOptions, JuicityInbound,
+        },
         mixed::MixedInbound,
         socks::inbound::SocksInbound,
         tunnel::TunnelInbound,
@@ -266,6 +269,32 @@ fn build_handler(
                 Ok(h) => Some(Arc::new(h)),
                 Err(e) => {
                     warn!("hysteria2 inbound failed to init: {e}");
+                    None
+                }
+            }
+        }
+        InboundOpts::Juicity {
+            common_opts,
+            password,
+            certificate,
+            private_key,
+            users,
+        } => {
+            let rx = users_rx
+                .unwrap_or_else(|| tokio::sync::watch::channel(users.clone()).1);
+            match JuicityInbound::new(JuicityInboundOptions {
+                addr: (common_opts.listen.0, common_opts.port).into(),
+                password: password.clone(),
+                certificate: certificate.clone(),
+                private_key: private_key.clone(),
+                allow_lan: common_opts.allow_lan,
+                dispatcher,
+                fw_mark: common_opts.fw_mark,
+                users_rx: rx,
+            }) {
+                Ok(h) => Some(Arc::new(h)),
+                Err(e) => {
+                    warn!("juicity inbound failed to init: {e}");
                     None
                 }
             }

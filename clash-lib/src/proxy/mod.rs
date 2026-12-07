@@ -51,6 +51,7 @@ mod dns_hijack;
 pub mod anytls;
 pub mod converters;
 pub mod hysteria2;
+pub mod juicity;
 #[cfg(feature = "shadowquic")]
 pub mod shadowquic;
 #[cfg(feature = "shadowsocks")]
@@ -198,6 +199,7 @@ pub enum OutboundType {
     Naive,
     Socks5,
     Hysteria2,
+    Juicity,
     Ssh,
     Tailscale,
     ShadowQuic,
@@ -228,6 +230,7 @@ impl Display for OutboundType {
             OutboundType::Naive => write!(f, "Naive"),
             OutboundType::Socks5 => write!(f, "Socks5"),
             OutboundType::Hysteria2 => write!(f, "Hysteria2"),
+            OutboundType::Juicity => write!(f, "Juicity"),
             OutboundType::Ssh => write!(f, "ssh"),
             OutboundType::Tailscale => write!(f, "Tailscale"),
             OutboundType::ShadowQuic => write!(f, "ShadowQuic"),
