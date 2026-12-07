@@ -403,9 +403,9 @@
       outbound:
         type: direct
 - name: juicity
-  # No published juicity image is pinned: the image is built from a pinned
-  # juicity/juicity commit in CI (see .github/workflows/proxy-throughput.yml
-  # "Build Juicity server image"). Locally:
+  # No published juicity image is pinned: the runner builds the image
+  # from a pinned juicity/juicity commit on demand (see
+  # `ensure_juicity_image` in bench/run_proxy_throughput.rs). Locally:
   #   git clone https://github.com/juicity/juicity && docker build -t juicity-bench:latest .
   # The image's default command runs `juicity-server run -c /etc/juicity/server.json`.
   image: juicity-bench:latest

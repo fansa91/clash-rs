@@ -30,7 +30,7 @@ use std::{
     io::{Read, Seek, Write},
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -436,6 +436,35 @@ fn open_results(path: &Path) -> Result<File> {
     Ok(file)
 }
 
+/// Build the juicity reference-server image on demand.
+///
+/// No published juicity image is pinned, so the image is built from a
+/// pinned juicity/juicity commit. This lives in the runner (not the
+/// workflow) so the bench stays self-contained: pushing workflow files
+/// needs a token with the `workflow` scope.
+const JUICITY_IMAGE: &str = "juicity-bench:latest";
+const JUICITY_COMMIT: &str = "412dbe43e091788c5464eb2d6e9c169bdf39f19c";
+
+fn ensure_juicity_image(engine: &str, workdir: &Path) -> Result<()> {
+    let probe = Command::new(engine)
+        .args(["image", "inspect", JUICITY_IMAGE])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if matches!(probe, Ok(status) if status.success()) {
+        return Ok(());
+    }
+    println!("Building {JUICITY_IMAGE} from juicity/juicity@{JUICITY_COMMIT}");
+    let src = workdir.join("juicity");
+    let src = src.to_str().context("invalid juicity path")?;
+    if !Path::new(src).join(".git").exists() {
+        checked("git", &["clone", "https://github.com/juicity/juicity", src])?;
+    }
+    checked("git", &["-C", src, "checkout", JUICITY_COMMIT])?;
+    checked(engine, &["build", "-t", JUICITY_IMAGE, src])?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     let mut template = config(&args.case)?;
@@ -498,6 +527,11 @@ fn main() -> Result<()> {
                 .to_owned(),
             egress.to_owned(),
         );
+    }
+    if required.contains("juicity") {
+        let engine =
+            std::env::var("CONTAINER_ENGINE").unwrap_or_else(|_| "docker".into());
+        ensure_juicity_image(&engine, tmp.path())?;
     }
     let mut bridge = Bridge::create(File::create(
         args.output.with_file_name("throughput-servers.log"),

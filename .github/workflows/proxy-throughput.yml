@@ -70,15 +70,6 @@ jobs:
       - name: Build ClashRS once for the runner CPU
         run: cargo build --release --locked --bin clash-rs
 
-      - name: Build Juicity server image
-        # No published juicity image is pinned, so build the reference
-        # server from a pinned juicity/juicity commit (2025-06-30). The
-        # bench fixture references the local juicity-bench:latest tag.
-        run: |
-          git clone https://github.com/juicity/juicity /tmp/juicity
-          git -C /tmp/juicity checkout 412dbe43e091788c5464eb2d6e9c169bdf39f19c
-          docker build -t juicity-bench:latest /tmp/juicity
-
       - name: Compare both cores with iperf3
         id: measure
         run: |
